@@ -22,6 +22,29 @@ import {
 import { truncateIfNeeded, formatJSON, truncateMiddle } from "../utils/truncation.js";
 
 /**
+ * Formats an agent's creation time for display.
+ * @description The API returns the creation time as metadata.created_at_unix_secs on a
+ * single agent and as created_at_unix_secs in list items; older responses used an ISO
+ * created_at string. Returns "unknown" when none is present or parseable, so a missing
+ * date can never make a successful call look like a failure.
+ *
+ * @param {unknown} agent - Agent object from the API
+ * @returns {string} ISO timestamp or "unknown"
+ */
+export function formatAgentCreated(agent: unknown): string {
+  const a = (agent ?? {}) as Record<string, unknown>;
+  const metadata = (a.metadata ?? {}) as Record<string, unknown>;
+  const unixSecs = metadata.created_at_unix_secs ?? a.created_at_unix_secs;
+  const candidates: Date[] = [];
+  if (typeof unixSecs === "number") candidates.push(new Date(unixSecs * 1000));
+  if (typeof a.created_at === "string" || typeof a.created_at === "number") {
+    candidates.push(new Date(a.created_at));
+  }
+  const valid = candidates.find((d) => !Number.isNaN(d.getTime()));
+  return valid ? valid.toISOString() : "unknown";
+}
+
+/**
  * Formats a single agent in human-readable Markdown format.
  * @description Creates a comprehensive Markdown representation of an agent
  * including configuration, prompt, tools, and widget settings.
@@ -43,7 +66,7 @@ export function formatAgentMarkdown(agent: Agent): string {
   const prompt = config.agent.prompt;
 
   let markdown = `# Agent: ${agent.name} (${agent.agent_id})\n\n`;
-  markdown += `**Created**: ${new Date(agent.created_at).toISOString()}\n\n`;
+  markdown += `**Created**: ${formatAgentCreated(agent)}\n\n`;
 
   // Configuration section
   markdown += `## Configuration\n`;
@@ -129,9 +152,11 @@ export function formatAgentListMarkdown(
     const num = offset + idx + 1;
     markdown += `## ${num}. ${agent.name}\n`;
     markdown += `- **ID**: ${agent.agent_id}\n`;
-    markdown += `- **LLM**: ${agent.conversation_config.agent.prompt.llm}\n`;
-    markdown += `- **Language**: ${agent.conversation_config.agent.language}\n`;
-    markdown += `- **Created**: ${new Date(agent.created_at).toISOString()}\n\n`;
+    const listPrompt = agent.conversation_config?.agent?.prompt;
+    if (listPrompt?.llm) markdown += `- **LLM**: ${listPrompt.llm}\n`;
+    const listLanguage = agent.conversation_config?.agent?.language;
+    if (listLanguage) markdown += `- **Language**: ${listLanguage}\n`;
+    markdown += `- **Created**: ${formatAgentCreated(agent)}\n\n`;
   });
 
   if (hasMore) {
