@@ -13,7 +13,8 @@ import {
   DEFAULT_LLM,
   DEFAULT_VOICE_MODEL,
   DEFAULT_VOICE_ID,
-  DEFAULT_LANGUAGE
+  DEFAULT_LANGUAGE,
+  MAX_PROMPT_LENGTH
 } from "../constants.js";
 import {
   ResponseFormatSchema,
@@ -39,7 +40,7 @@ export const CreateAgentSchema = z.object({
 
   prompt: z.string()
     .min(10, "Prompt must be at least 10 characters")
-    .max(5000, "Prompt must not exceed 5000 characters")
+    .max(MAX_PROMPT_LENGTH, `Prompt must not exceed ${MAX_PROMPT_LENGTH} characters`)
     .describe("System prompt defining agent behavior and personality"),
 
   llm: z.string()
@@ -149,7 +150,7 @@ export const UpdateAgentSchema = z.object({
 
   prompt: z.string()
     .min(10, "Prompt must be at least 10 characters")
-    .max(5000, "Prompt must not exceed 5000 characters")
+    .max(MAX_PROMPT_LENGTH, `Prompt must not exceed ${MAX_PROMPT_LENGTH} characters`)
     .optional()
     .describe("Updated system prompt"),
 
@@ -222,9 +223,76 @@ export const UpdateAgentSchema = z.object({
     .optional()
     .describe("Seconds of silence before ending call (1-600)"),
 
+  tool_ids: z.array(
+    z.string()
+      .min(1, "Tool ID cannot be empty")
+      .regex(/^[a-zA-Z0-9_-]+$/, "Tool ID must contain only alphanumeric characters, hyphens, and underscores")
+  )
+    .optional()
+    .describe("Complete list of workspace tool record IDs the agent may use (sets conversation_config.agent.prompt.tool_ids, replacing the current list). Pass [] to detach all tools. See elevenlabs_list_workspace_tools"),
+
+  dynamic_variable_placeholders: z.record(
+    z.string().min(1, "Dynamic variable name cannot be empty"),
+    z.union([z.string(), z.number(), z.boolean()])
+  )
+    .optional()
+    .describe("Default values for dynamic variables keyed by variable name (sets conversation_config.agent.dynamic_variables.dynamic_variable_placeholders, merged over the current defaults). Example: {\"customer_name\": \"there\"}"),
+
   widget_color: ColorSchema.optional().describe("Updated widget color"),
 
   widget_avatar_url: URLSchema.optional().describe("Updated widget avatar URL"),
+
+  response_format: ResponseFormatSchema
+}).passthrough();
+
+/**
+ * Privacy fields the privacy update tool may set (spec: PrivacyConfig-Input).
+ * @constant
+ */
+export const AGENT_PRIVACY_FIELDS = [
+  "record_voice",
+  "retention_days",
+  "delete_transcript_and_pii",
+  "delete_audio",
+  "zero_retention_mode",
+  "apply_to_existing_conversations"
+] as const;
+
+/**
+ * Schema for updating an agent's privacy settings.
+ * @description Validates input for the elevenlabs_update_agent_privacy tool.
+ * Field names and types follow PrivacyConfig-Input in the ElevenLabs OpenAPI spec.
+ * The handler requires at least one privacy field.
+ * @type {z.ZodObject}
+ */
+export const UpdateAgentPrivacySchema = z.object({
+  agent_id: AgentIdSchema,
+
+  record_voice: z.boolean()
+    .optional()
+    .describe("Whether to record the conversation audio"),
+
+  retention_days: z.number()
+    .int("retention_days must be an integer")
+    .min(-1, "retention_days must be -1 (no limit) or a number of days >= 0")
+    .optional()
+    .describe("Days to retain conversations. -1 means no retention limit"),
+
+  delete_transcript_and_pii: z.boolean()
+    .optional()
+    .describe("Whether to delete the transcript and PII"),
+
+  delete_audio: z.boolean()
+    .optional()
+    .describe("Whether to delete the audio"),
+
+  zero_retention_mode: z.boolean()
+    .optional()
+    .describe("Whether to enable zero retention mode (no PII data is stored)"),
+
+  apply_to_existing_conversations: z.boolean()
+    .optional()
+    .describe("Whether to apply the privacy settings to existing conversations. When true, lowering retention can delete stored conversations. Omit to leave the current value unchanged"),
 
   response_format: ResponseFormatSchema
 }).passthrough();

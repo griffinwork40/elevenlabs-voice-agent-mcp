@@ -281,6 +281,81 @@ describe("Tool Management Tools", () => {
       expect(result.content[0].text).toContain("No tools configured");
     });
 
+    it("should resolve tool_ids against workspace tool records", async () => {
+      const agentWithToolIds = {
+        ...mockAgent,
+        conversation_config: {
+          ...mockAgent.conversation_config,
+          agent: {
+            ...mockAgent.conversation_config.agent,
+            prompt: {
+              ...mockAgent.conversation_config.agent.prompt,
+              tools: [],
+              tool_ids: ["tool_client_1", "tool_webhook_2"]
+            }
+          }
+        }
+      };
+      mockedAxios.mockResolvedValueOnce({ data: agentWithToolIds });
+      mockedAxios.mockResolvedValueOnce({
+        data: {
+          id: "tool_client_1",
+          tool_config: { type: "client", name: "show_product_card", description: "Show a product card in the page" }
+        }
+      });
+      mockedAxios.mockResolvedValueOnce({
+        data: {
+          id: "tool_webhook_2",
+          tool_config: {
+            type: "webhook",
+            name: "lookup_order",
+            description: "Look up an order",
+            api_schema: { url: "https://api.example.com/orders", method: "GET" }
+          }
+        }
+      });
+
+      const result = await elevenlabs_list_tools.handler({
+        agent_id: "ag_test123",
+        response_format: ResponseFormat.MARKDOWN
+      });
+
+      const text = result.content[0].text;
+      expect(text).toContain("Tools (2)");
+      expect(text).toContain("show_product_card");
+      expect(text).toContain("tool_client_1");
+      expect(text).toContain("lookup_order");
+      expect(text).toContain("https://api.example.com/orders");
+      const urls = mockedAxios.mock.calls.map((call) => (call[0] as unknown as { url: string }).url);
+      expect(urls[1]).toMatch(/\/convai\/tools\/tool_client_1$/);
+      expect(urls[2]).toMatch(/\/convai\/tools\/tool_webhook_2$/);
+    });
+
+    it("should report a tool record that cannot be loaded instead of failing", async () => {
+      const agentWithToolIds = {
+        ...mockAgent,
+        conversation_config: {
+          ...mockAgent.conversation_config,
+          agent: {
+            ...mockAgent.conversation_config.agent,
+            prompt: { ...mockAgent.conversation_config.agent.prompt, tool_ids: ["tool_missing"] }
+          }
+        }
+      };
+      mockedAxios.mockResolvedValueOnce({ data: agentWithToolIds });
+      mockedAxios.mockRejectedValueOnce(new Error("boom"));
+
+      const result = await elevenlabs_list_tools.handler({
+        agent_id: "ag_test123",
+        response_format: ResponseFormat.JSON
+      });
+
+      const parsed = JSON.parse(result.content[0].text);
+      expect(parsed).toHaveLength(1);
+      expect(parsed[0].id).toBe("tool_missing");
+      expect(parsed[0].description).toContain("Could not load tool record");
+    });
+
     it("should handle API error for non-existent agent", async () => {
       const error = {
         response: { status: 404, data: { detail: "Agent not found" } },

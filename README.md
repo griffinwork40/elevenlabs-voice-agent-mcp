@@ -1,40 +1,52 @@
 # ElevenLabs Voice Agent MCP Server
 
-A Model Context Protocol (MCP) server for developing and managing ElevenLabs Voice Agents. This server provides 23 specialized tools for creating, configuring, testing, monitoring, and deploying voice agents through Claude and other MCP clients.
+A Model Context Protocol (MCP) server for developing and managing ElevenLabs Voice Agents. This server provides 34 specialized tools for creating, configuring, testing, monitoring, and deploying voice agents through Claude and other MCP clients.
 
 ## Features
 
 ### Core Agent Management (Tier 1)
-- **elevenlabs_create_agent** - Create new voice agents with full configuration
-- **elevenlabs_get_agent** - Retrieve agent details and configuration
-- **elevenlabs_update_agent** - Modify existing agent settings
-- **elevenlabs_delete_agent** - Permanently remove agents
-- **elevenlabs_list_agents** - Browse all agents with pagination
+- **elevenlabs_create_agent**: Create new voice agents with full configuration
+- **elevenlabs_get_agent**: Retrieve agent details and configuration
+- **elevenlabs_update_agent**: Modify existing agent settings
+- **elevenlabs_delete_agent**: Permanently remove agents
+- **elevenlabs_list_agents**: Browse all agents with pagination
+- **elevenlabs_duplicate_agent**: Copy an agent (for example a live agent into a candidate)
+- **elevenlabs_update_agent_privacy**: Change privacy and retention settings without touching anything else
 
 ### Knowledge Base & Tools (Tier 2)
-- **elevenlabs_add_knowledge_base** - Add documents or URLs to agent knowledge
-- **elevenlabs_create_webhook_tool** - Create webhook integrations for agents
-- **elevenlabs_list_tools** - View all tools configured for an agent
-- **elevenlabs_delete_tool** - Remove tools from agents
+- **elevenlabs_add_knowledge_base**: Add documents or URLs to agent knowledge
+- **elevenlabs_create_webhook_tool**: Create webhook integrations for agents
+- **elevenlabs_list_tools**: View the tools an agent uses (resolves `tool_ids`, falls back to legacy inline tools)
+- **elevenlabs_delete_tool**: Remove tools from agents
+- **elevenlabs_create_client_tool**: Create a client tool record in the workspace
+- **elevenlabs_list_workspace_tools**: List workspace tool records
+- **elevenlabs_get_workspace_tool**: Get one workspace tool record
 
 ### Testing & Monitoring (Tier 3)
-- **elevenlabs_get_conversation** - Retrieve conversation transcripts and analysis
-- **elevenlabs_list_conversations** - Browse conversations with filtering
-- **elevenlabs_generate_widget_code** - Generate HTML embed code for testing
+- **elevenlabs_get_conversation**: Retrieve conversation transcripts and analysis
+- **elevenlabs_list_conversations**: Browse conversations with filtering
+- **elevenlabs_send_conversation_feedback**: Rate a conversation with like or dislike
+- **elevenlabs_generate_widget_code**: Generate HTML embed code for testing
+- **elevenlabs_create_agent_test**: Create an automated test (llm response, tool call or simulation)
+- **elevenlabs_list_agent_tests**: List agent tests
+- **elevenlabs_get_agent_test**: Get one test definition
+- **elevenlabs_run_agent_tests**: Run tests against an agent, a branch or a temporary config override
+- **elevenlabs_get_test_invocation**: Read the results of a test run
+- **elevenlabs_simulate_conversation**: Simulate a text conversation with an AI user (deprecated upstream, see below)
 
 ### Utilities (Tier 4)
-- **elevenlabs_list_voices** - Browse available voices with filtering
+- **elevenlabs_list_voices**: Browse available voices with filtering
 
 ### Outbound Calling & Phone Management (Tier 5)
-- **elevenlabs_start_outbound_call** - Initiate single outbound calls via Twilio
-- **elevenlabs_submit_batch_call** - Submit batch calling jobs for multiple recipients
-- **elevenlabs_list_batch_calls** - Browse all batch calling jobs
-- **elevenlabs_get_batch_call** - Get detailed batch call status with recipient info
-- **elevenlabs_list_phone_numbers** - List all connected phone numbers
-- **elevenlabs_get_phone_number** - Get phone number details and configuration
-- **elevenlabs_import_phone_number** - Import Twilio phone numbers
-- **elevenlabs_update_phone_number** - Update phone number settings (assign agents)
-- **elevenlabs_delete_phone_number** - Remove phone numbers from workspace
+- **elevenlabs_start_outbound_call**: Initiate single outbound calls via Twilio
+- **elevenlabs_submit_batch_call**: Submit batch calling jobs for multiple recipients
+- **elevenlabs_list_batch_calls**: Browse all batch calling jobs
+- **elevenlabs_get_batch_call**: Get detailed batch call status with recipient info
+- **elevenlabs_list_phone_numbers**: List all connected phone numbers
+- **elevenlabs_get_phone_number**: Get phone number details and configuration
+- **elevenlabs_import_phone_number**: Import Twilio phone numbers
+- **elevenlabs_update_phone_number**: Update phone number settings (assign agents)
+- **elevenlabs_delete_phone_number**: Remove phone numbers from workspace
 
 ## Installation
 
@@ -76,6 +88,18 @@ ELEVENLABS_API_KEY=your_elevenlabs_api_key_here
 ```
 
 Get your API key from [ElevenLabs Settings](https://elevenlabs.io/app/settings/api-keys).
+
+### Restricting Tools (Allowlist)
+
+By default every tool is registered. Set `ELEVENLABS_MCP_ALLOWED_TOOLS` to a comma-separated list of tool names to register only those tools. Whitespace around names is ignored. An unset or empty value registers every tool. An unknown name stops the server at startup with a message listing the valid names. The number of registered tools is logged to stderr.
+
+This matters when an autonomous agent drives the server: several tools delete resources, place real phone calls or change phone routing. A recommended safe list for an improvement cycle on an existing agent leaves out every delete tool, outbound and batch calling, and phone number management:
+
+```bash
+ELEVENLABS_MCP_ALLOWED_TOOLS="elevenlabs_get_agent,elevenlabs_list_agents,elevenlabs_duplicate_agent,elevenlabs_update_agent,elevenlabs_update_agent_privacy,elevenlabs_list_tools,elevenlabs_list_workspace_tools,elevenlabs_get_workspace_tool,elevenlabs_create_client_tool,elevenlabs_get_conversation,elevenlabs_list_conversations,elevenlabs_send_conversation_feedback,elevenlabs_create_agent_test,elevenlabs_list_agent_tests,elevenlabs_get_agent_test,elevenlabs_run_agent_tests,elevenlabs_get_test_invocation,elevenlabs_simulate_conversation,elevenlabs_list_voices"
+```
+
+`elevenlabs_update_agent` and `elevenlabs_update_agent_privacy` can still change any agent they are given, including a live one. Leave them out as well if the agent should only work on copies through `agent_config_override` in `elevenlabs_run_agent_tests`, or keep a human in the loop for updates to the live agent.
 
 ### Claude Code Configuration
 
@@ -419,6 +443,50 @@ elevenlabs_generate_widget_code({
 })
 ```
 
+### Improving an Existing Agent Safely
+
+```typescript
+// 1. Copy the live agent into a candidate
+elevenlabs_duplicate_agent({ agent_id: "ag_live", name: "Support Agent (candidate)" })
+// Returns: { agent_id: "ag_candidate" }
+
+// 2. Change the candidate's prompt (and optionally its tools)
+elevenlabs_update_agent({
+  agent_id: "ag_candidate",
+  prompt: "You are a friendly support agent...",
+  tool_ids: ["tool_abc123"],
+  dynamic_variable_placeholders: { customer_name: "there" }
+})
+
+// Optionally set the candidate's privacy and retention settings
+elevenlabs_update_agent_privacy({ agent_id: "ag_candidate", record_voice: false, retention_days: 30 })
+
+// 3. Create a test once, then run it against the candidate
+elevenlabs_create_agent_test({
+  type: "simulation",
+  name: "Caller wants to reschedule",
+  simulation_scenario: "A caller wants to move an appointment to next week.",
+  success_conditions: ["The agent confirms the new date and time."],
+  tool_mock_config: { mocking_strategy: "all", fallback_strategy: "raise_error" },
+  dynamic_variables: { customer_name: "Alex" }
+})
+elevenlabs_run_agent_tests({ agent_id: "ag_candidate", tests: [{ test_id: "test_abc123" }] })
+// Returns an invocation id; runs start as "pending"
+elevenlabs_get_test_invocation({ test_invocation_id: "inv_abc123" })
+
+// 4. Review real conversations and rate them
+elevenlabs_send_conversation_feedback({ conversation_id: "conv_xyz789", feedback: "dislike" })
+
+// 5. Only then apply the same change to the live agent
+elevenlabs_update_agent({ agent_id: "ag_live", prompt: "You are a friendly support agent..." })
+```
+
+`elevenlabs_run_agent_tests` also accepts `branch_id` to test a branch, and `agent_config_override` to test a change without saving it. `elevenlabs_simulate_conversation` calls an endpoint that ElevenLabs marks deprecated (removal announced for 31 Oct 2026); simulation tests are the replacement.
+
+`elevenlabs_update_agent` only sends `conversation_config.agent` and `conversation_config.tts` (plus `turn` and `platform_settings.widget` when those inputs are given). Settings such as `conversation_config.conversation` and privacy settings are never sent, so an update cannot reset them. Prompts may be up to 100000 characters. `dynamic_variable_placeholders` sets default values for dynamic variables and is merged over the current defaults.
+
+`elevenlabs_update_agent_privacy` reads the agent, overlays the given fields on its current `platform_settings.privacy`, and sends a PATCH whose body is only `{ "platform_settings": { "privacy": { ... } } }`. Privacy fields that are not named are carried through unchanged, and the result shows the privacy settings before and after. Lowering `retention_days` can delete stored conversations when `apply_to_existing_conversations` is true, so that field is only sent when you set it.
+
 ### Monitoring Conversations
 
 ```typescript
@@ -492,7 +560,7 @@ The MCP server accepts any valid ElevenLabs model identifier. Common options inc
 
 ## API Reference
 
-Complete reference for all 23 MCP tools organized by functionality.
+Complete reference for all 34 MCP tools organized by functionality.
 
 ### Tier 1: Core Agent Management
 
@@ -500,9 +568,11 @@ Complete reference for all 23 MCP tools organized by functionality.
 |------|-------------|----------------|
 | `elevenlabs_create_agent` | Create a new voice agent | `name`, `prompt`, `llm`, `voice_id`, `first_message`, `language` |
 | `elevenlabs_get_agent` | Retrieve agent configuration | `agent_id` |
-| `elevenlabs_update_agent` | Modify agent settings | `agent_id`, plus any fields to update |
+| `elevenlabs_update_agent` | Modify agent settings | `agent_id`, `tool_ids`, `dynamic_variable_placeholders`, plus any fields to update |
 | `elevenlabs_delete_agent` | Permanently delete an agent | `agent_id` |
 | `elevenlabs_list_agents` | List all agents with pagination | `limit`, `offset` |
+| `elevenlabs_duplicate_agent` | Copy an agent | `agent_id`, `name` |
+| `elevenlabs_update_agent_privacy` | Change privacy and retention settings only | `agent_id`, `record_voice`, `retention_days`, `delete_transcript_and_pii`, `delete_audio`, `zero_retention_mode`, `apply_to_existing_conversations` |
 
 ### Tier 2: Knowledge Base & Tools
 
@@ -510,8 +580,11 @@ Complete reference for all 23 MCP tools organized by functionality.
 |------|-------------|----------------|
 | `elevenlabs_add_knowledge_base` | Add documents to agent knowledge | `agent_id`, `documents[]` |
 | `elevenlabs_create_webhook_tool` | Create webhook integration | `agent_id`, `name`, `url`, `method`, `parameters[]` |
-| `elevenlabs_list_tools` | List agent's webhook tools | `agent_id` |
+| `elevenlabs_list_tools` | List an agent's tools | `agent_id` |
 | `elevenlabs_delete_tool` | Remove a webhook tool | `agent_id`, `tool_name` |
+| `elevenlabs_create_client_tool` | Create a client tool record | `name`, `description`, `parameters`, `expects_response`, `response_timeout_secs`, `response_mocks` |
+| `elevenlabs_list_workspace_tools` | List workspace tool records | `search`, `types`, `used_by_agent_id`, `page_size`, `cursor` |
+| `elevenlabs_get_workspace_tool` | Get one tool record | `tool_id` |
 
 ### Tier 3: Testing & Monitoring
 
@@ -519,7 +592,14 @@ Complete reference for all 23 MCP tools organized by functionality.
 |------|-------------|----------------|
 | `elevenlabs_get_conversation` | Get conversation transcript | `conversation_id` |
 | `elevenlabs_list_conversations` | List conversations with filtering | `agent_id`, `status`, `limit`, `offset` |
+| `elevenlabs_send_conversation_feedback` | Rate a conversation | `conversation_id`, `feedback` |
 | `elevenlabs_generate_widget_code` | Generate HTML embed code | `agent_id`, `color`, `avatar_url` |
+| `elevenlabs_create_agent_test` | Create an llm, tool or simulation test | `type`, `name`, `chat_history`, `dynamic_variables`, `tool_mock_config`, `tool_mock_overrides` |
+| `elevenlabs_list_agent_tests` | List tests | `search`, `types`, `page_size`, `cursor` |
+| `elevenlabs_get_agent_test` | Get one test | `test_id` |
+| `elevenlabs_run_agent_tests` | Run tests on an agent | `agent_id`, `tests[]`, `branch_id`, `agent_config_override`, `repeat_count` |
+| `elevenlabs_get_test_invocation` | Read test run results | `test_invocation_id` |
+| `elevenlabs_simulate_conversation` | Simulate a text conversation | `agent_id`, `simulation_specification`, `new_turns_limit` |
 
 ### Tier 4: Utilities
 
@@ -567,6 +647,7 @@ elevenlabs-voice-agent-mcp/
 │   │   ├── outbound-schemas.ts  # Single call schemas
 │   │   ├── batch-calling-schemas.ts
 │   │   ├── phone-number-schemas.ts
+│   │   ├── lifecycle-schemas.ts # Duplication, tool records, tests, simulation
 │   │   └── common-schemas.ts    # Shared schemas (pagination, etc.)
 │   ├── services/                # API clients and utilities
 │   │   ├── elevenlabs-api.ts    # HTTP client with auth
@@ -579,10 +660,12 @@ elevenlabs-voice-agent-mcp/
 │   │   ├── utility-tools.ts     # Voices, widgets
 │   │   ├── outbound-tools.ts    # Single outbound calls
 │   │   ├── batch-calling-tools.ts
-│   │   └── phone-number-tools.ts
+│   │   ├── phone-number-tools.ts
+│   │   └── lifecycle-tools.ts   # Duplication, tool records, tests, simulation, feedback
 │   └── utils/                   # Helper functions
 │       ├── error-handlers.ts    # Error parsing & messages
 │       ├── truncation.ts        # Response size management
+│       ├── tool-allowlist.ts    # ELEVENLABS_MCP_ALLOWED_TOOLS selection
 │       └── phone-normalizer.ts  # E.164 format conversion
 ├── dist/                        # Compiled JavaScript (gitignored)
 ├── test/                        # Test files
@@ -597,17 +680,18 @@ elevenlabs-voice-agent-mcp/
 | `npm run dev` | Run with auto-reload using `tsx watch` |
 | `npm start` | Run compiled server from `dist/` |
 | `npm run clean` | Remove build artifacts |
-| `npm test` | Run tests (placeholder) |
+| `npm test` | Run unit tests (vitest) |
 
 ### Environment Variables
 
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `ELEVENLABS_API_KEY` | Yes | Your ElevenLabs API key |
+| `ELEVENLABS_MCP_ALLOWED_TOOLS` | No | Comma-separated tool names to register (default: all tools) |
 
 ### Testing
 
-The project includes a comprehensive test suite with **351 unit tests** achieving **88%+ code coverage**.
+The project includes a comprehensive test suite with **469 unit tests** achieving **88%+ code coverage**.
 
 #### Running Tests
 
@@ -647,12 +731,14 @@ src/__tests__/
 │   ├── batch-calling-tools.test.ts
 │   ├── conversation-tools.test.ts
 │   ├── knowledge-tools.test.ts
+│   ├── lifecycle-tools.test.ts
 │   ├── outbound-tools.test.ts
 │   ├── phone-number-tools.test.ts
 │   ├── tool-tools.test.ts
 │   └── utility-tools.test.ts
 ├── utils/
 │   ├── error-handlers.test.ts
+│   ├── tool-allowlist.test.ts
 │   └── truncation.test.ts
 └── setup.ts                 # Test environment setup
 ```

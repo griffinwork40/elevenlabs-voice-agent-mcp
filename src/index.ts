@@ -3,8 +3,10 @@
 /**
  * @fileoverview ElevenLabs Voice Agent MCP Server
  * @description Main entry point for the MCP server providing tools for voice agent development.
- * This server implements the Model Context Protocol (MCP) to expose 23 specialized tools
+ * This server implements the Model Context Protocol (MCP) to expose 34 specialized tools
  * for creating, configuring, testing, monitoring, and deploying ElevenLabs Voice Agents.
+ * Set ELEVENLABS_MCP_ALLOWED_TOOLS to a comma-separated list of tool names to register
+ * only those tools.
  *
  * @requires @modelcontextprotocol/sdk
  * @requires axios
@@ -20,6 +22,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { validateApiKey } from "./utils/error-handlers.js";
+import { selectTools, ALLOWED_TOOLS_ENV_VAR } from "./utils/tool-allowlist.js";
 
 // Import all tools
 import {
@@ -27,7 +30,8 @@ import {
   elevenlabs_get_agent,
   elevenlabs_update_agent,
   elevenlabs_delete_agent,
-  elevenlabs_list_agents
+  elevenlabs_list_agents,
+  elevenlabs_update_agent_privacy
 } from "./tools/agent-tools.js";
 
 import { elevenlabs_add_knowledge_base } from "./tools/knowledge-tools.js";
@@ -64,6 +68,20 @@ import {
   elevenlabs_delete_phone_number
 } from "./tools/phone-number-tools.js";
 
+import {
+  elevenlabs_duplicate_agent,
+  elevenlabs_create_client_tool,
+  elevenlabs_list_workspace_tools,
+  elevenlabs_get_workspace_tool,
+  elevenlabs_create_agent_test,
+  elevenlabs_list_agent_tests,
+  elevenlabs_get_agent_test,
+  elevenlabs_run_agent_tests,
+  elevenlabs_get_test_invocation,
+  elevenlabs_simulate_conversation,
+  elevenlabs_send_conversation_feedback
+} from "./tools/lifecycle-tools.js";
+
 /**
  * Initializes and starts the MCP server.
  * @description Sets up the MCP server with all available tools and connects
@@ -72,12 +90,14 @@ import {
  * The function:
  * 1. Validates the ELEVENLABS_API_KEY environment variable
  * 2. Creates an MCP server instance
- * 3. Registers all 23 tools organized by tier
+ * 3. Registers all 34 tools organized by tier, or only those named in
+ *    ELEVENLABS_MCP_ALLOWED_TOOLS when it is set
  * 4. Connects to stdio transport for client communication
  *
  * @async
  * @returns {Promise<void>}
  * @throws {Error} If ELEVENLABS_API_KEY is not set
+ * @throws {Error} If ELEVENLABS_MCP_ALLOWED_TOOLS names an unknown tool
  * @throws {Error} If server initialization fails
  */
 async function main(): Promise<void> {
@@ -92,28 +112,40 @@ async function main(): Promise<void> {
   // Create MCP server instance
   const server = new McpServer({
     name: "elevenlabs-voice-agent-mcp",
-    version: "1.0.0"
+    version: "1.2.0"
   });
 
-  // Register all tools
-  const tools = [
+  // All available tools
+  const allTools = [
     // Tier 1: Core Agent Management
     elevenlabs_create_agent,
     elevenlabs_get_agent,
     elevenlabs_update_agent,
     elevenlabs_delete_agent,
     elevenlabs_list_agents,
+    elevenlabs_duplicate_agent,
+    elevenlabs_update_agent_privacy,
 
     // Tier 2: Knowledge Base & Tools
     elevenlabs_add_knowledge_base,
     elevenlabs_create_webhook_tool,
     elevenlabs_list_tools,
     elevenlabs_delete_tool,
+    elevenlabs_create_client_tool,
+    elevenlabs_list_workspace_tools,
+    elevenlabs_get_workspace_tool,
 
     // Tier 3: Testing & Monitoring
     elevenlabs_get_conversation,
     elevenlabs_list_conversations,
+    elevenlabs_send_conversation_feedback,
     elevenlabs_generate_widget_code,
+    elevenlabs_create_agent_test,
+    elevenlabs_list_agent_tests,
+    elevenlabs_get_agent_test,
+    elevenlabs_run_agent_tests,
+    elevenlabs_get_test_invocation,
+    elevenlabs_simulate_conversation,
 
     // Tier 4: Utilities
     elevenlabs_list_voices,
@@ -129,6 +161,15 @@ async function main(): Promise<void> {
     elevenlabs_update_phone_number,
     elevenlabs_delete_phone_number
   ];
+
+  // Apply the optional allowlist (unset or empty registers every tool)
+  let tools: typeof allTools;
+  try {
+    tools = selectTools(allTools, process.env[ALLOWED_TOOLS_ENV_VAR]);
+  } catch (error) {
+    console.error("Failed to start MCP server:", error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  }
 
   // Register each tool with the server
   for (const tool of tools) {

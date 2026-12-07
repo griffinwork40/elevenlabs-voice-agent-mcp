@@ -15,7 +15,9 @@ import {
   GetAgentSchema,
   UpdateAgentSchema,
   DeleteAgentSchema,
-  ListAgentsSchema
+  ListAgentsSchema,
+  UpdateAgentPrivacySchema,
+  AGENT_PRIVACY_FIELDS
 } from "../schemas/agent-schemas.js";
 
 /**
@@ -29,7 +31,7 @@ This tool creates a complete voice agent with conversation settings, including t
 
 Args:
   - name (string): Display name for the agent (max 100 chars)
-  - prompt (string): System prompt defining behavior (10-5000 chars)
+  - prompt (string): System prompt defining behavior (10-100000 chars)
   - llm (string): AI model identifier to use (default: "claude-sonnet-4-5@20250929")
     Common options: claude-sonnet-4-5@20250929, claude-sonnet-4@20250514, gpt-4o, gpt-4o-mini, gemini-2.0-flash-exp
     Any valid ElevenLabs model identifier is accepted (new models may be available)
@@ -197,10 +199,12 @@ export const elevenlabs_update_agent = {
 
 This tool modifies one or more settings of an existing agent. You only need to provide the fields you want to change - all other settings will remain the same. Changes take effect immediately for new conversations.
 
+Only conversation_config.agent and conversation_config.tts are sent (plus conversation_config.turn and platform_settings when turn or widget inputs are given). Other settings such as conversation_config.conversation and privacy settings are never sent, so they cannot be reset by this tool (use elevenlabs_update_agent_privacy for privacy). Inline legacy tools are never sent.
+
 Args:
   - agent_id (string): Unique agent identifier (e.g., 'ag_abc123')
   - name (string): Updated display name (max 100 chars)
-  - prompt (string): Updated system prompt (10-5000 chars)
+  - prompt (string): Updated system prompt (10-100000 chars)
   - llm (string): Updated AI model
   - voice_id (string): Updated voice ID
   - voice_model (string): Updated voice model
@@ -214,6 +218,8 @@ Args:
   - turn_eagerness ('patient' | 'normal' | 'eager'): How quickly agent responds
   - turn_timeout (number): Seconds to wait for user response (1-30)
   - silence_end_call_timeout (number): Seconds of silence before ending call (1-600)
+  - tool_ids (string[]): Complete list of workspace tool IDs the agent may use (replaces the current list; [] detaches all)
+  - dynamic_variable_placeholders (object): Default values for dynamic variables, keyed by name (string, number or boolean values). Merged over the current defaults; variables not named keep their current default
   - widget_color (string): Updated widget color
   - widget_avatar_url (string): Updated widget avatar URL
   - response_format ('markdown' | 'json'): Output format
@@ -271,7 +277,8 @@ Error Handling:
 
     // Agent updates (prompt already has tools excluded from promptWithoutTools above)
     if (parsed.prompt !== undefined || parsed.llm !== undefined ||
-        parsed.temperature !== undefined || parsed.max_tokens !== undefined) {
+        parsed.temperature !== undefined || parsed.max_tokens !== undefined ||
+        parsed.tool_ids !== undefined) {
       conversationConfigUpdates.agent = {
         ...(conversationConfigUpdates.agent as Record<string, unknown>),
         prompt: {
@@ -279,7 +286,8 @@ Error Handling:
           ...(parsed.prompt !== undefined && { prompt: parsed.prompt }),
           ...(parsed.llm !== undefined && { llm: parsed.llm }),
           ...(parsed.temperature !== undefined && { temperature: parsed.temperature }),
-          ...(parsed.max_tokens !== undefined && { max_tokens: parsed.max_tokens })
+          ...(parsed.max_tokens !== undefined && { max_tokens: parsed.max_tokens }),
+          ...(parsed.tool_ids !== undefined && { tool_ids: parsed.tool_ids })
         }
       };
       hasConversationConfigChanges = true;
@@ -292,6 +300,20 @@ Error Handling:
 
     if (parsed.language !== undefined) {
       (conversationConfigUpdates.agent as Record<string, unknown>).language = parsed.language;
+      hasConversationConfigChanges = true;
+    }
+
+    // Dynamic variable defaults, merged over the current placeholders
+    if (parsed.dynamic_variable_placeholders !== undefined) {
+      const agentUpdates = conversationConfigUpdates.agent as Record<string, unknown>;
+      const currentDynamicVariables = currentAgent.conversation_config.agent.dynamic_variables;
+      agentUpdates.dynamic_variables = {
+        ...(currentDynamicVariables || {}),
+        dynamic_variable_placeholders: {
+          ...(currentDynamicVariables?.dynamic_variable_placeholders || {}),
+          ...parsed.dynamic_variable_placeholders
+        }
+      };
       hasConversationConfigChanges = true;
     }
 
@@ -353,6 +375,104 @@ Error Handling:
         {
           type: "text",
           text: formatResponse(updatedAgent, parsed.response_format, "agent")
+        }
+      ]
+    };
+  }
+};
+
+/**
+ * Updates an agent's privacy and retention settings
+ */
+export const elevenlabs_update_agent_privacy = {
+  name: "elevenlabs_update_agent_privacy",
+  description: `Update privacy and retention settings (platform_settings.privacy) of an existing ElevenLabs Voice Agent.
+
+The tool reads the agent, overlays the given fields on its current privacy settings, and sends a PATCH whose body is only { platform_settings: { privacy: <merged privacy settings> } }. No conversation_config and no other platform_settings keys are sent. Privacy fields you do not name (for example redaction, user memory or encryption settings) are carried through unchanged. The result shows the privacy settings before and after the update.
+
+WARNING: lowering retention_days can delete stored conversations when apply_to_existing_conversations is true. That field is only sent when you set it; otherwise its current value is carried through.
+
+Args:
+  - agent_id (string): Unique agent identifier (e.g., 'ag_abc123')
+  - record_voice (boolean): Whether to record conversation audio
+  - retention_days (integer): Days to retain conversations; -1 means no limit, 0 deletes at once
+  - delete_transcript_and_pii (boolean): Whether to delete the transcript and PII
+  - delete_audio (boolean): Whether to delete the audio
+  - zero_retention_mode (boolean): Whether to enable zero retention mode (no PII stored)
+  - apply_to_existing_conversations (boolean): Whether the settings also apply to existing conversations
+  - response_format ('markdown' | 'json'): Output format
+  At least one privacy field is required.
+
+Returns:
+  For JSON format: { agent_id, before, sent, after } where before is the privacy object read from the agent, sent is the privacy object sent in the PATCH and after is the privacy object returned by the API
+  For Markdown format: The changed fields and the before and after privacy objects
+
+Examples:
+  - Use when: "Set retention to 30 days on the candidate agent"
+  - Use when: "Turn off voice recording for agent ag_abc123"
+  - Don't use when: You want to change the prompt, voice or tools (use elevenlabs_update_agent)
+
+Error Handling:
+  - Returns "Error: Agent not found" if agent_id doesn't exist
+  - Throws a validation error if no privacy field is given`,
+
+  zodSchema: UpdateAgentPrivacySchema,
+
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: true
+  },
+
+  handler: async (args: unknown) => {
+    const parsed = UpdateAgentPrivacySchema.parse(args);
+
+    const changes: Record<string, unknown> = {};
+    for (const field of AGENT_PRIVACY_FIELDS) {
+      if (parsed[field] !== undefined) changes[field] = parsed[field];
+    }
+    if (Object.keys(changes).length === 0) {
+      throw new Error(
+        `At least one privacy field is required: ${AGENT_PRIVACY_FIELDS.join(", ")}`
+      );
+    }
+
+    const currentAgent = await getRequest<Agent>(`/convai/agents/${parsed.agent_id}`);
+    const before: Record<string, unknown> = { ...(currentAgent.platform_settings?.privacy || {}) };
+    const sent: Record<string, unknown> = { ...before, ...changes };
+
+    // Body is exactly { platform_settings: { privacy } } so no other setting can be reset
+    const updatedAgent = await patchRequest<Agent>(
+      `/convai/agents/${parsed.agent_id}`,
+      { platform_settings: { privacy: sent } }
+    );
+    const after: Record<string, unknown> = updatedAgent?.platform_settings?.privacy ?? sent;
+
+    if (parsed.response_format === ResponseFormat.JSON) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: formatResponse({ agent_id: parsed.agent_id, before, sent, after }, parsed.response_format, "generic")
+          }
+        ]
+      };
+    }
+
+    const changedLines = Object.keys(changes)
+      .map((key) => `- **${key}**: ${JSON.stringify(before[key])} -> ${JSON.stringify(after[key])}`)
+      .join("\n");
+    return {
+      content: [
+        {
+          type: "text",
+          text:
+            `# Agent Privacy Updated\n\n` +
+            `- **Agent ID**: ${parsed.agent_id}\n\n` +
+            `## Requested Fields\n\n${changedLines}\n\n` +
+            `## Before\n\n\`\`\`json\n${JSON.stringify(before, null, 2)}\n\`\`\`\n\n` +
+            `## After\n\n\`\`\`json\n${JSON.stringify(after, null, 2)}\n\`\`\`\n`
         }
       ]
     };

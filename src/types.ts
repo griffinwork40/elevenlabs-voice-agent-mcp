@@ -101,6 +101,12 @@ export interface AgentPromptConfig {
   tools?: ToolConfig[];
 
   /**
+   * IDs of workspace tool records the agent can use.
+   * @description Current API representation of agent tools (GET /v1/convai/tools/{tool_id}).
+   */
+  tool_ids?: string[];
+
+  /**
    * Knowledge base document references.
    * @description IDs of documents added to the agent's knowledge base.
    */
@@ -213,6 +219,11 @@ export interface ConversationConfig {
     first_message?: string;
     /** Primary language for the conversation */
     language: Language;
+    /** Dynamic variable configuration (spec: DynamicVariablesConfig) */
+    dynamic_variables?: {
+      /** Default values keyed by variable name */
+      dynamic_variable_placeholders?: Record<string, unknown>;
+    };
   };
 
   /** Text-to-speech configuration */
@@ -250,6 +261,13 @@ export interface PlatformSettings {
     /** Whether open authentication is allowed */
     open_auth_allowed?: boolean;
   };
+
+  /**
+   * Privacy and retention settings (spec: PrivacyConfig).
+   * @description Kept as an open record so fields this server does not model
+   * (redaction, user memory, encryption) are carried through unchanged.
+   */
+  privacy?: Record<string, unknown>;
 }
 
 /**
@@ -325,6 +343,9 @@ export interface ToolParameter {
  * };
  */
 export interface ToolConfig {
+  /** Workspace tool record ID (present when the tool is a workspace record) */
+  id?: string;
+
   /** Unique tool name (alphanumeric, hyphens, underscores) */
   name: string;
 
@@ -332,7 +353,7 @@ export interface ToolConfig {
   description: string;
 
   /** Tool type - webhook for external HTTP calls, client for browser-side */
-  type: "webhook" | "client";
+  type: "webhook" | "client" | "system" | "mcp" | "unknown";
 
   /** Webhook URL to call when tool is invoked */
   url?: string;

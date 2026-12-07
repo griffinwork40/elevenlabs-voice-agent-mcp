@@ -85,7 +85,8 @@ describe("Truncation Utilities", () => {
 
     it("should truncate when formatted content exceeds limit", () => {
       // Create items that will exceed CHARACTER_LIMIT when formatted
-      const longItem = "x".repeat(5000);
+      // Ten items of a fifth of CHARACTER_LIMIT each overflow the limit
+      const longItem = "x".repeat(Math.ceil(CHARACTER_LIMIT / 5));
       const items = Array(10).fill(longItem);
 
       const result = truncateArray(items, formatter);
@@ -94,7 +95,8 @@ describe("Truncation Utilities", () => {
     });
 
     it("should include offset in truncation guidance", () => {
-      const longItem = "x".repeat(5000);
+      // Ten items of a fifth of CHARACTER_LIMIT each overflow the limit
+      const longItem = "x".repeat(Math.ceil(CHARACTER_LIMIT / 5));
       const items = Array(10).fill(longItem);
 
       const result = truncateArray(items, formatter, 5);
@@ -104,7 +106,8 @@ describe("Truncation Utilities", () => {
     });
 
     it("should include custom context in truncation", () => {
-      const longItem = "x".repeat(5000);
+      // Ten items of a fifth of CHARACTER_LIMIT each overflow the limit
+      const longItem = "x".repeat(Math.ceil(CHARACTER_LIMIT / 5));
       const items = Array(10).fill(longItem);
 
       const result = truncateArray(items, formatter, 0, "Custom guidance here");
