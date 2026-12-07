@@ -7,6 +7,7 @@
 import { describe, it, expect } from "vitest";
 import {
   formatAgentMarkdown,
+  formatAgentCreated,
   formatAgentListMarkdown,
   formatConversationMarkdown,
   formatConversationListMarkdown,
@@ -565,5 +566,39 @@ describe("Response Formatters", () => {
 
       expect(result).toBe(widgetCode);
     });
+  });
+});
+
+describe("agent dates from the current API shape", () => {
+  const baseAgent = {
+    agent_id: "ag_example",
+    name: "Example Agent",
+    conversation_config: {
+      agent: { prompt: { prompt: "You are a helpful example agent.", llm: "gpt-4o-mini" }, language: "en" },
+      tts: { voice_id: "voice_example", model_id: "eleven_turbo_v2_5" }
+    }
+  };
+
+  it("reads metadata.created_at_unix_secs on a single agent", () => {
+    const agent = { ...baseAgent, metadata: { created_at_unix_secs: 1735689600 } };
+    expect(formatAgentCreated(agent)).toBe("2025-01-01T00:00:00.000Z");
+    expect(() => formatAgentMarkdown(agent as never)).not.toThrow();
+    expect(formatAgentMarkdown(agent as never)).toContain("**Created**: 2025-01-01T00:00:00.000Z");
+  });
+
+  it("does not throw when an agent has no creation time at all", () => {
+    expect(formatAgentCreated(baseAgent)).toBe("unknown");
+    expect(formatAgentMarkdown(baseAgent as never)).toContain("**Created**: unknown");
+  });
+
+  it("still accepts a legacy ISO created_at string", () => {
+    expect(formatAgentCreated({ created_at: "2025-01-01T00:00:00Z" })).toBe("2025-01-01T00:00:00.000Z");
+  });
+
+  it("formats list items that carry no conversation_config", () => {
+    const listItem = { agent_id: "ag_example", name: "Example Agent", created_at_unix_secs: 1735689600 };
+    const result = formatAgentListMarkdown([listItem as never], 1, 0, false);
+    expect(result).toContain("Example Agent");
+    expect(result).toContain("**Created**: 2025-01-01T00:00:00.000Z");
   });
 });
