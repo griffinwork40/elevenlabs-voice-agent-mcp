@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is an MCP (Model Context Protocol) server that provides 33 specialized tools for developing and managing ElevenLabs Voice Agents. It enables Claude and other MCP clients to create, configure, test, monitor, and deploy AI-powered voice agents with outbound calling capabilities.
+This is an MCP (Model Context Protocol) server that provides 34 specialized tools for developing and managing ElevenLabs Voice Agents. It enables Claude and other MCP clients to create, configure, test, monitor, and deploy AI-powered voice agents with outbound calling capabilities.
 
 ## Development Commands
 

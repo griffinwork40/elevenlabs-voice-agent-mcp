@@ -219,6 +219,11 @@ export interface ConversationConfig {
     first_message?: string;
     /** Primary language for the conversation */
     language: Language;
+    /** Dynamic variable configuration (spec: DynamicVariablesConfig) */
+    dynamic_variables?: {
+      /** Default values keyed by variable name */
+      dynamic_variable_placeholders?: Record<string, unknown>;
+    };
   };
 
   /** Text-to-speech configuration */
@@ -256,6 +261,13 @@ export interface PlatformSettings {
     /** Whether open authentication is allowed */
     open_auth_allowed?: boolean;
   };
+
+  /**
+   * Privacy and retention settings (spec: PrivacyConfig).
+   * @description Kept as an open record so fields this server does not model
+   * (redaction, user memory, encryption) are carried through unchanged.
+   */
+  privacy?: Record<string, unknown>;
 }
 
 /**

@@ -11,7 +11,8 @@ import {
   elevenlabs_get_agent,
   elevenlabs_update_agent,
   elevenlabs_delete_agent,
-  elevenlabs_list_agents
+  elevenlabs_list_agents,
+  elevenlabs_update_agent_privacy
 } from "../../tools/agent-tools.js";
 import { mockAgent, mockAgentMinimal, mockAgentWithLegacyTools, validCreateAgentInput } from "../mocks/fixtures.js";
 import { ResponseFormat } from "../../types.js";
@@ -573,6 +574,200 @@ describe("Agent Tools", () => {
       const conversationConfig = patchCall.data.conversation_config as Record<string, unknown>;
       const prompt = (conversationConfig.agent as { prompt: Record<string, unknown> }).prompt;
       expect(prompt.prompt).toBe(longPrompt);
+    });
+  });
+
+  describe("elevenlabs_update_agent dynamic_variable_placeholders", () => {
+    const agentWithPlaceholders = {
+      ...mockAgent,
+      conversation_config: {
+        ...mockAgent.conversation_config,
+        agent: {
+          ...mockAgent.conversation_config.agent,
+          dynamic_variables: {
+            dynamic_variable_placeholders: { customer_name: "there", plan_tier: "basic" }
+          }
+        },
+        conversation: { client_events: ["audio"] }
+      },
+      platform_settings: {
+        ...mockAgent.platform_settings,
+        privacy: { record_voice: false, retention_days: 30 }
+      }
+    };
+
+    it("merges new placeholders over the current ones and keeps the narrow shape", async () => {
+      mockedAxios.mockResolvedValueOnce({ data: agentWithPlaceholders });
+      mockedAxios.mockResolvedValueOnce({ data: agentWithPlaceholders });
+
+      await elevenlabs_update_agent.handler({
+        agent_id: "ag_test123",
+        dynamic_variable_placeholders: { plan_tier: "premium", visit_count: 3, is_returning: true },
+        response_format: ResponseFormat.JSON
+      });
+
+      const patchCall = mockedAxios.mock.calls[1][0] as unknown as AxiosRequestConfig & { data: Record<string, unknown> };
+      expect(patchCall.method).toBe("PATCH");
+      expect(Object.keys(patchCall.data)).toEqual(["conversation_config"]);
+      const conversationConfig = patchCall.data.conversation_config as Record<string, unknown>;
+      expect(Object.keys(conversationConfig).sort()).toEqual(["agent", "tts"]);
+      const agent = conversationConfig.agent as Record<string, unknown>;
+      expect(agent.dynamic_variables).toEqual({
+        dynamic_variable_placeholders: {
+          customer_name: "there",
+          plan_tier: "premium",
+          visit_count: 3,
+          is_returning: true
+        }
+      });
+      const prompt = agent.prompt as Record<string, unknown>;
+      expect(prompt.prompt).toBe(mockAgent.conversation_config.agent.prompt.prompt);
+      expect(prompt).not.toHaveProperty("tools");
+    });
+
+    it("creates the placeholders object when the agent has none", async () => {
+      mockedAxios.mockResolvedValueOnce({ data: mockAgent });
+      mockedAxios.mockResolvedValueOnce({ data: mockAgent });
+
+      await elevenlabs_update_agent.handler({
+        agent_id: "ag_test123",
+        dynamic_variable_placeholders: { customer_name: "there" },
+        response_format: ResponseFormat.JSON
+      });
+
+      const patchCall = mockedAxios.mock.calls[1][0] as unknown as AxiosRequestConfig & { data: Record<string, unknown> };
+      const agent = (patchCall.data.conversation_config as Record<string, unknown>).agent as Record<string, unknown>;
+      expect(agent.dynamic_variables).toEqual({ dynamic_variable_placeholders: { customer_name: "there" } });
+    });
+
+    it("rejects non-scalar placeholder values", async () => {
+      await expect(
+        elevenlabs_update_agent.handler({
+          agent_id: "ag_test123",
+          dynamic_variable_placeholders: { nested: { a: 1 } }
+        })
+      ).rejects.toThrow();
+      expect(mockedAxios).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("elevenlabs_update_agent_privacy", () => {
+    const currentPrivacy = {
+      record_voice: true,
+      retention_days: -1,
+      delete_transcript_and_pii: false,
+      delete_audio: false,
+      apply_to_existing_conversations: false,
+      zero_retention_mode: false,
+      encrypt_conversations: true,
+      conversation_history_redaction: { enabled: true, entities: ["email_address"] },
+      user_memory: { enabled: false }
+    };
+    const agentWithPrivacy = {
+      ...mockAgent,
+      conversation_config: {
+        ...mockAgent.conversation_config,
+        conversation: { client_events: ["audio"] }
+      },
+      platform_settings: {
+        ...mockAgent.platform_settings,
+        auth: { type: "public" },
+        privacy: currentPrivacy
+      }
+    };
+
+    it("should have correct tool metadata", () => {
+      expect(elevenlabs_update_agent_privacy.name).toBe("elevenlabs_update_agent_privacy");
+      expect(elevenlabs_update_agent_privacy.annotations).toEqual({
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true
+      });
+      expect(elevenlabs_update_agent_privacy.description).toContain("apply_to_existing_conversations");
+    });
+
+    it("PATCHes only platform_settings.privacy with the merged privacy object", async () => {
+      const updatedPrivacy = { ...currentPrivacy, retention_days: 30, record_voice: false };
+      mockedAxios.mockResolvedValueOnce({ data: agentWithPrivacy });
+      mockedAxios.mockResolvedValueOnce({
+        data: { ...agentWithPrivacy, platform_settings: { ...agentWithPrivacy.platform_settings, privacy: updatedPrivacy } }
+      });
+
+      const result = await elevenlabs_update_agent_privacy.handler({
+        agent_id: "ag_test123",
+        retention_days: 30,
+        record_voice: false,
+        response_format: ResponseFormat.JSON
+      });
+
+      const getCall = mockedAxios.mock.calls[0][0] as unknown as AxiosRequestConfig;
+      expect(getCall.method).toBe("GET");
+      expect(getCall.url).toContain("/convai/agents/ag_test123");
+
+      const patchCall = mockedAxios.mock.calls[1][0] as unknown as AxiosRequestConfig & { data: Record<string, unknown> };
+      expect(patchCall.method).toBe("PATCH");
+      expect(patchCall.url).toContain("/convai/agents/ag_test123");
+      expect(Object.keys(patchCall.data)).toEqual(["platform_settings"]);
+      const platformSettings = patchCall.data.platform_settings as Record<string, unknown>;
+      expect(Object.keys(platformSettings)).toEqual(["privacy"]);
+      expect(patchCall.data).not.toHaveProperty("conversation_config");
+
+      // Unrelated current privacy fields are carried through unchanged
+      expect(platformSettings.privacy).toEqual(updatedPrivacy);
+
+      const parsed = JSON.parse(result.content[0].text);
+      expect(parsed.agent_id).toBe("ag_test123");
+      expect(parsed.before).toEqual(currentPrivacy);
+      expect(parsed.sent).toEqual(updatedPrivacy);
+      expect(parsed.after).toEqual(updatedPrivacy);
+    });
+
+    it("does not send apply_to_existing_conversations: true unless asked", async () => {
+      mockedAxios.mockResolvedValueOnce({ data: agentWithPrivacy });
+      mockedAxios.mockResolvedValueOnce({ data: agentWithPrivacy });
+
+      await elevenlabs_update_agent_privacy.handler({
+        agent_id: "ag_test123",
+        retention_days: 7
+      });
+
+      const patchCall = mockedAxios.mock.calls[1][0] as unknown as AxiosRequestConfig & { data: Record<string, unknown> };
+      const privacy = (patchCall.data.platform_settings as { privacy: Record<string, unknown> }).privacy;
+      expect(privacy.apply_to_existing_conversations).toBe(false);
+      expect(privacy.retention_days).toBe(7);
+    });
+
+    it("sends only the given fields when the agent has no privacy object", async () => {
+      mockedAxios.mockResolvedValueOnce({ data: mockAgent });
+      mockedAxios.mockResolvedValueOnce({ data: mockAgent });
+
+      const result = await elevenlabs_update_agent_privacy.handler({
+        agent_id: "ag_test123",
+        zero_retention_mode: true
+      });
+
+      const patchCall = mockedAxios.mock.calls[1][0] as unknown as AxiosRequestConfig & { data: Record<string, unknown> };
+      expect(patchCall.data).toEqual({ platform_settings: { privacy: { zero_retention_mode: true } } });
+      expect(result.content[0].text).toContain("Agent Privacy Updated");
+      expect(result.content[0].text).toContain("zero_retention_mode");
+    });
+
+    it("requires at least one privacy field and makes no request otherwise", async () => {
+      await expect(
+        elevenlabs_update_agent_privacy.handler({ agent_id: "ag_test123" })
+      ).rejects.toThrow("At least one privacy field is required");
+      expect(mockedAxios).not.toHaveBeenCalled();
+    });
+
+    it("rejects retention_days below -1 and non-integers", async () => {
+      await expect(
+        elevenlabs_update_agent_privacy.handler({ agent_id: "ag_test123", retention_days: -2 })
+      ).rejects.toThrow();
+      await expect(
+        elevenlabs_update_agent_privacy.handler({ agent_id: "ag_test123", retention_days: 1.5 })
+      ).rejects.toThrow();
+      expect(mockedAxios).not.toHaveBeenCalled();
     });
   });
 });

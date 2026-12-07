@@ -1,6 +1,6 @@
 # ElevenLabs Voice Agent MCP Server
 
-A Model Context Protocol (MCP) server for developing and managing ElevenLabs Voice Agents. This server provides 33 specialized tools for creating, configuring, testing, monitoring, and deploying voice agents through Claude and other MCP clients.
+A Model Context Protocol (MCP) server for developing and managing ElevenLabs Voice Agents. This server provides 34 specialized tools for creating, configuring, testing, monitoring, and deploying voice agents through Claude and other MCP clients.
 
 ## Features
 
@@ -11,6 +11,7 @@ A Model Context Protocol (MCP) server for developing and managing ElevenLabs Voi
 - **elevenlabs_delete_agent**: Permanently remove agents
 - **elevenlabs_list_agents**: Browse all agents with pagination
 - **elevenlabs_duplicate_agent**: Copy an agent (for example a live agent into a candidate)
+- **elevenlabs_update_agent_privacy**: Change privacy and retention settings without touching anything else
 
 ### Knowledge Base & Tools (Tier 2)
 - **elevenlabs_add_knowledge_base**: Add documents or URLs to agent knowledge
@@ -95,10 +96,10 @@ By default every tool is registered. Set `ELEVENLABS_MCP_ALLOWED_TOOLS` to a com
 This matters when an autonomous agent drives the server: several tools delete resources, place real phone calls or change phone routing. A recommended safe list for an improvement cycle on an existing agent leaves out every delete tool, outbound and batch calling, and phone number management:
 
 ```bash
-ELEVENLABS_MCP_ALLOWED_TOOLS="elevenlabs_get_agent,elevenlabs_list_agents,elevenlabs_duplicate_agent,elevenlabs_update_agent,elevenlabs_list_tools,elevenlabs_list_workspace_tools,elevenlabs_get_workspace_tool,elevenlabs_create_client_tool,elevenlabs_get_conversation,elevenlabs_list_conversations,elevenlabs_send_conversation_feedback,elevenlabs_create_agent_test,elevenlabs_list_agent_tests,elevenlabs_get_agent_test,elevenlabs_run_agent_tests,elevenlabs_get_test_invocation,elevenlabs_simulate_conversation,elevenlabs_list_voices"
+ELEVENLABS_MCP_ALLOWED_TOOLS="elevenlabs_get_agent,elevenlabs_list_agents,elevenlabs_duplicate_agent,elevenlabs_update_agent,elevenlabs_update_agent_privacy,elevenlabs_list_tools,elevenlabs_list_workspace_tools,elevenlabs_get_workspace_tool,elevenlabs_create_client_tool,elevenlabs_get_conversation,elevenlabs_list_conversations,elevenlabs_send_conversation_feedback,elevenlabs_create_agent_test,elevenlabs_list_agent_tests,elevenlabs_get_agent_test,elevenlabs_run_agent_tests,elevenlabs_get_test_invocation,elevenlabs_simulate_conversation,elevenlabs_list_voices"
 ```
 
-`elevenlabs_update_agent` can still change any agent it is given, including a live one. Leave it out as well if the agent should only work on copies through `agent_config_override` in `elevenlabs_run_agent_tests`, or keep a human in the loop for updates to the live agent.
+`elevenlabs_update_agent` and `elevenlabs_update_agent_privacy` can still change any agent they are given, including a live one. Leave them out as well if the agent should only work on copies through `agent_config_override` in `elevenlabs_run_agent_tests`, or keep a human in the loop for updates to the live agent.
 
 ### Claude Code Configuration
 
@@ -453,8 +454,12 @@ elevenlabs_duplicate_agent({ agent_id: "ag_live", name: "Support Agent (candidat
 elevenlabs_update_agent({
   agent_id: "ag_candidate",
   prompt: "You are a friendly support agent...",
-  tool_ids: ["tool_abc123"]
+  tool_ids: ["tool_abc123"],
+  dynamic_variable_placeholders: { customer_name: "there" }
 })
+
+// Optionally set the candidate's privacy and retention settings
+elevenlabs_update_agent_privacy({ agent_id: "ag_candidate", record_voice: false, retention_days: 30 })
 
 // 3. Create a test once, then run it against the candidate
 elevenlabs_create_agent_test({
@@ -478,7 +483,9 @@ elevenlabs_update_agent({ agent_id: "ag_live", prompt: "You are a friendly suppo
 
 `elevenlabs_run_agent_tests` also accepts `branch_id` to test a branch, and `agent_config_override` to test a change without saving it. `elevenlabs_simulate_conversation` calls an endpoint that ElevenLabs marks deprecated (removal announced for 31 Oct 2026); simulation tests are the replacement.
 
-`elevenlabs_update_agent` only sends `conversation_config.agent` and `conversation_config.tts` (plus `turn` and `platform_settings.widget` when those inputs are given). Settings such as `conversation_config.conversation` and privacy settings are never sent, so an update cannot reset them. Prompts may be up to 100000 characters.
+`elevenlabs_update_agent` only sends `conversation_config.agent` and `conversation_config.tts` (plus `turn` and `platform_settings.widget` when those inputs are given). Settings such as `conversation_config.conversation` and privacy settings are never sent, so an update cannot reset them. Prompts may be up to 100000 characters. `dynamic_variable_placeholders` sets default values for dynamic variables and is merged over the current defaults.
+
+`elevenlabs_update_agent_privacy` reads the agent, overlays the given fields on its current `platform_settings.privacy`, and sends a PATCH whose body is only `{ "platform_settings": { "privacy": { ... } } }`. Privacy fields that are not named are carried through unchanged, and the result shows the privacy settings before and after. Lowering `retention_days` can delete stored conversations when `apply_to_existing_conversations` is true, so that field is only sent when you set it.
 
 ### Monitoring Conversations
 
@@ -553,7 +560,7 @@ The MCP server accepts any valid ElevenLabs model identifier. Common options inc
 
 ## API Reference
 
-Complete reference for all 33 MCP tools organized by functionality.
+Complete reference for all 34 MCP tools organized by functionality.
 
 ### Tier 1: Core Agent Management
 
@@ -561,10 +568,11 @@ Complete reference for all 33 MCP tools organized by functionality.
 |------|-------------|----------------|
 | `elevenlabs_create_agent` | Create a new voice agent | `name`, `prompt`, `llm`, `voice_id`, `first_message`, `language` |
 | `elevenlabs_get_agent` | Retrieve agent configuration | `agent_id` |
-| `elevenlabs_update_agent` | Modify agent settings | `agent_id`, `tool_ids`, plus any fields to update |
+| `elevenlabs_update_agent` | Modify agent settings | `agent_id`, `tool_ids`, `dynamic_variable_placeholders`, plus any fields to update |
 | `elevenlabs_delete_agent` | Permanently delete an agent | `agent_id` |
 | `elevenlabs_list_agents` | List all agents with pagination | `limit`, `offset` |
 | `elevenlabs_duplicate_agent` | Copy an agent | `agent_id`, `name` |
+| `elevenlabs_update_agent_privacy` | Change privacy and retention settings only | `agent_id`, `record_voice`, `retention_days`, `delete_transcript_and_pii`, `delete_audio`, `zero_retention_mode`, `apply_to_existing_conversations` |
 
 ### Tier 2: Knowledge Base & Tools
 

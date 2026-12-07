@@ -3,7 +3,7 @@
 /**
  * @fileoverview ElevenLabs Voice Agent MCP Server
  * @description Main entry point for the MCP server providing tools for voice agent development.
- * This server implements the Model Context Protocol (MCP) to expose 33 specialized tools
+ * This server implements the Model Context Protocol (MCP) to expose 34 specialized tools
  * for creating, configuring, testing, monitoring, and deploying ElevenLabs Voice Agents.
  * Set ELEVENLABS_MCP_ALLOWED_TOOLS to a comma-separated list of tool names to register
  * only those tools.
@@ -30,7 +30,8 @@ import {
   elevenlabs_get_agent,
   elevenlabs_update_agent,
   elevenlabs_delete_agent,
-  elevenlabs_list_agents
+  elevenlabs_list_agents,
+  elevenlabs_update_agent_privacy
 } from "./tools/agent-tools.js";
 
 import { elevenlabs_add_knowledge_base } from "./tools/knowledge-tools.js";
@@ -89,7 +90,7 @@ import {
  * The function:
  * 1. Validates the ELEVENLABS_API_KEY environment variable
  * 2. Creates an MCP server instance
- * 3. Registers all 33 tools organized by tier, or only those named in
+ * 3. Registers all 34 tools organized by tier, or only those named in
  *    ELEVENLABS_MCP_ALLOWED_TOOLS when it is set
  * 4. Connects to stdio transport for client communication
  *
@@ -111,7 +112,7 @@ async function main(): Promise<void> {
   // Create MCP server instance
   const server = new McpServer({
     name: "elevenlabs-voice-agent-mcp",
-    version: "1.0.0"
+    version: "1.2.0"
   });
 
   // All available tools
@@ -123,6 +124,7 @@ async function main(): Promise<void> {
     elevenlabs_delete_agent,
     elevenlabs_list_agents,
     elevenlabs_duplicate_agent,
+    elevenlabs_update_agent_privacy,
 
     // Tier 2: Knowledge Base & Tools
     elevenlabs_add_knowledge_base,
