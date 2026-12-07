@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is an MCP (Model Context Protocol) server that provides 23 specialized tools for developing and managing ElevenLabs Voice Agents. It enables Claude and other MCP clients to create, configure, test, monitor, and deploy AI-powered voice agents with outbound calling capabilities.
+This is an MCP (Model Context Protocol) server that provides 33 specialized tools for developing and managing ElevenLabs Voice Agents. It enables Claude and other MCP clients to create, configure, test, monitor, and deploy AI-powered voice agents with outbound calling capabilities.
 
 ## Development Commands
 
@@ -70,6 +70,8 @@ The codebase follows a modular architecture with clear separation of concerns:
      - `outbound-tools.ts`: Single outbound call initiation
      - `batch-calling-tools.ts`: Batch calling jobs management
      - `phone-number-tools.ts`: Phone number import/management
+     - `lifecycle-tools.ts`: Agent duplication, workspace tool records, agent tests, test invocations, simulation, conversation feedback
+   - `ELEVENLABS_MCP_ALLOWED_TOOLS` (comma-separated names) restricts which tools are registered; see `src/utils/tool-allowlist.ts`
 
 4. **Validation Layer** (`src/schemas/`)
    - Zod schemas for runtime type validation
