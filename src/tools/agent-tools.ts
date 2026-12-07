@@ -29,7 +29,7 @@ This tool creates a complete voice agent with conversation settings, including t
 
 Args:
   - name (string): Display name for the agent (max 100 chars)
-  - prompt (string): System prompt defining behavior (10-5000 chars)
+  - prompt (string): System prompt defining behavior (10-100000 chars)
   - llm (string): AI model identifier to use (default: "claude-sonnet-4-5@20250929")
     Common options: claude-sonnet-4-5@20250929, claude-sonnet-4@20250514, gpt-4o, gpt-4o-mini, gemini-2.0-flash-exp
     Any valid ElevenLabs model identifier is accepted (new models may be available)
@@ -197,10 +197,12 @@ export const elevenlabs_update_agent = {
 
 This tool modifies one or more settings of an existing agent. You only need to provide the fields you want to change - all other settings will remain the same. Changes take effect immediately for new conversations.
 
+Only conversation_config.agent and conversation_config.tts are sent (plus conversation_config.turn and platform_settings when turn or widget inputs are given). Other settings such as conversation_config.conversation and privacy settings are never sent, so they cannot be reset by this tool. Inline legacy tools are never sent.
+
 Args:
   - agent_id (string): Unique agent identifier (e.g., 'ag_abc123')
   - name (string): Updated display name (max 100 chars)
-  - prompt (string): Updated system prompt (10-5000 chars)
+  - prompt (string): Updated system prompt (10-100000 chars)
   - llm (string): Updated AI model
   - voice_id (string): Updated voice ID
   - voice_model (string): Updated voice model
@@ -214,6 +216,7 @@ Args:
   - turn_eagerness ('patient' | 'normal' | 'eager'): How quickly agent responds
   - turn_timeout (number): Seconds to wait for user response (1-30)
   - silence_end_call_timeout (number): Seconds of silence before ending call (1-600)
+  - tool_ids (string[]): Complete list of workspace tool IDs the agent may use (replaces the current list; [] detaches all)
   - widget_color (string): Updated widget color
   - widget_avatar_url (string): Updated widget avatar URL
   - response_format ('markdown' | 'json'): Output format
@@ -271,7 +274,8 @@ Error Handling:
 
     // Agent updates (prompt already has tools excluded from promptWithoutTools above)
     if (parsed.prompt !== undefined || parsed.llm !== undefined ||
-        parsed.temperature !== undefined || parsed.max_tokens !== undefined) {
+        parsed.temperature !== undefined || parsed.max_tokens !== undefined ||
+        parsed.tool_ids !== undefined) {
       conversationConfigUpdates.agent = {
         ...(conversationConfigUpdates.agent as Record<string, unknown>),
         prompt: {
@@ -279,7 +283,8 @@ Error Handling:
           ...(parsed.prompt !== undefined && { prompt: parsed.prompt }),
           ...(parsed.llm !== undefined && { llm: parsed.llm }),
           ...(parsed.temperature !== undefined && { temperature: parsed.temperature }),
-          ...(parsed.max_tokens !== undefined && { max_tokens: parsed.max_tokens })
+          ...(parsed.max_tokens !== undefined && { max_tokens: parsed.max_tokens }),
+          ...(parsed.tool_ids !== undefined && { tool_ids: parsed.tool_ids })
         }
       };
       hasConversationConfigChanges = true;

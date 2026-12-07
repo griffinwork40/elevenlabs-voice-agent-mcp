@@ -30,6 +30,15 @@ export const API_BASE_URL = "https://api.elevenlabs.io/v1";
 export const CHARACTER_LIMIT = 100000;
 
 /**
+ * Maximum length of an agent system prompt accepted by this server.
+ * @description The ElevenLabs API does not publish a maximum prompt length, so this
+ * server uses the same ceiling as CHARACTER_LIMIT. That keeps every accepted prompt
+ * small enough to be returned in full by elevenlabs_get_agent.
+ * @constant {number}
+ */
+export const MAX_PROMPT_LENGTH = CHARACTER_LIMIT;
+
+/**
  * Default number of items returned in paginated list responses.
  * @description Used when no limit is specified in list operations.
  * @constant {number}

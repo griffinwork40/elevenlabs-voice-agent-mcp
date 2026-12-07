@@ -301,6 +301,9 @@ export function formatToolListMarkdown(tools: ToolConfig[]): string {
 
   tools.forEach((tool, idx) => {
     markdown += `## ${idx + 1}. ${tool.name}\n`;
+    if (tool.id) {
+      markdown += `- **ID**: ${tool.id}\n`;
+    }
     markdown += `- **Type**: ${tool.type}\n`;
     markdown += `- **Description**: ${tool.description}\n`;
 

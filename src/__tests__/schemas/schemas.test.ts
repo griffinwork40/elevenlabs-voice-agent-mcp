@@ -50,6 +50,7 @@ import {
   ColorSchema
 } from "../../schemas/common-schemas.js";
 import { ResponseFormat } from "../../types.js";
+import { MAX_PROMPT_LENGTH } from "../../constants.js";
 
 describe("Schema Validation", () => {
   describe("Common Schemas", () => {
@@ -238,11 +239,18 @@ describe("Schema Validation", () => {
         })).toThrow();
       });
 
-      it("should reject prompt exceeding 5000 characters", () => {
+      it("should reject prompt exceeding MAX_PROMPT_LENGTH characters", () => {
         expect(() => CreateAgentSchema.parse({
           name: "Test",
-          prompt: "x".repeat(5001)
+          prompt: "x".repeat(MAX_PROMPT_LENGTH + 1)
         })).toThrow();
+      });
+
+      it("should accept prompt longer than the old 5000 character cap", () => {
+        expect(() => CreateAgentSchema.parse({
+          name: "Test",
+          prompt: "x".repeat(20000)
+        })).not.toThrow();
       });
 
       it("should reject invalid voice_model", () => {

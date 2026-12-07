@@ -101,6 +101,12 @@ export interface AgentPromptConfig {
   tools?: ToolConfig[];
 
   /**
+   * IDs of workspace tool records the agent can use.
+   * @description Current API representation of agent tools (GET /v1/convai/tools/{tool_id}).
+   */
+  tool_ids?: string[];
+
+  /**
    * Knowledge base document references.
    * @description IDs of documents added to the agent's knowledge base.
    */
@@ -325,6 +331,9 @@ export interface ToolParameter {
  * };
  */
 export interface ToolConfig {
+  /** Workspace tool record ID (present when the tool is a workspace record) */
+  id?: string;
+
   /** Unique tool name (alphanumeric, hyphens, underscores) */
   name: string;
 
@@ -332,7 +341,7 @@ export interface ToolConfig {
   description: string;
 
   /** Tool type - webhook for external HTTP calls, client for browser-side */
-  type: "webhook" | "client";
+  type: "webhook" | "client" | "system" | "mcp" | "unknown";
 
   /** Webhook URL to call when tool is invoked */
   url?: string;

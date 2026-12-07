@@ -473,4 +473,106 @@ describe("Agent Tools", () => {
       expect(parsed.next_offset).toBe(20);
     });
   });
+
+  describe("elevenlabs_update_agent narrow PATCH shape", () => {
+    const agentWithExtraSettings = {
+      ...mockAgent,
+      conversation_config: {
+        ...mockAgent.conversation_config,
+        agent: {
+          ...mockAgent.conversation_config.agent,
+          prompt: {
+            ...mockAgent.conversation_config.agent.prompt,
+            tools: [],
+            tool_ids: ["tool_existing_1"]
+          }
+        },
+        conversation: {
+          client_events: ["audio", "agent_response", "user_transcript"]
+        }
+      },
+      platform_settings: {
+        ...mockAgent.platform_settings,
+        privacy: { record_voice: false, retention_days: 30 }
+      }
+    };
+
+    it("sends neither conversation nor platform_settings for a prompt-only update", async () => {
+      mockedAxios.mockResolvedValueOnce({ data: agentWithExtraSettings });
+      mockedAxios.mockResolvedValueOnce({ data: agentWithExtraSettings });
+
+      await elevenlabs_update_agent.handler({
+        agent_id: "ag_test123",
+        prompt: "A new and improved system prompt for the agent.",
+        response_format: ResponseFormat.JSON
+      });
+
+      const patchCall = mockedAxios.mock.calls[1][0] as unknown as AxiosRequestConfig & { data: Record<string, unknown> };
+      expect(patchCall.method).toBe("PATCH");
+      expect(patchCall.url).toContain("/convai/agents/ag_test123");
+      const data = patchCall.data;
+      expect(Object.keys(data)).toEqual(["conversation_config"]);
+      expect(data).not.toHaveProperty("platform_settings");
+      const conversationConfig = data.conversation_config as Record<string, unknown>;
+      expect(Object.keys(conversationConfig).sort()).toEqual(["agent", "tts"]);
+      expect(conversationConfig).not.toHaveProperty("conversation");
+      const prompt = (conversationConfig.agent as { prompt: Record<string, unknown> }).prompt;
+      expect(prompt.prompt).toBe("A new and improved system prompt for the agent.");
+      expect(prompt).not.toHaveProperty("tools");
+      expect(prompt.tool_ids).toEqual(["tool_existing_1"]);
+    });
+
+    it("sets prompt.tool_ids and never sends inline tools", async () => {
+      mockedAxios.mockResolvedValueOnce({ data: agentWithExtraSettings });
+      mockedAxios.mockResolvedValueOnce({ data: agentWithExtraSettings });
+
+      await elevenlabs_update_agent.handler({
+        agent_id: "ag_test123",
+        tool_ids: ["tool_a", "tool_b"],
+        response_format: ResponseFormat.JSON
+      });
+
+      const patchCall = mockedAxios.mock.calls[1][0] as unknown as AxiosRequestConfig & { data: Record<string, unknown> };
+      const conversationConfig = patchCall.data.conversation_config as Record<string, unknown>;
+      expect(Object.keys(conversationConfig).sort()).toEqual(["agent", "tts"]);
+      const prompt = (conversationConfig.agent as { prompt: Record<string, unknown> }).prompt;
+      expect(prompt.tool_ids).toEqual(["tool_a", "tool_b"]);
+      expect(prompt).not.toHaveProperty("tools");
+      expect(prompt.prompt).toBe(mockAgent.conversation_config.agent.prompt.prompt);
+      expect(patchCall.data).not.toHaveProperty("platform_settings");
+    });
+
+    it("accepts an empty tool_ids list to detach all tools", async () => {
+      mockedAxios.mockResolvedValueOnce({ data: agentWithExtraSettings });
+      mockedAxios.mockResolvedValueOnce({ data: agentWithExtraSettings });
+
+      await elevenlabs_update_agent.handler({
+        agent_id: "ag_test123",
+        tool_ids: [],
+        response_format: ResponseFormat.JSON
+      });
+
+      const patchCall = mockedAxios.mock.calls[1][0] as unknown as AxiosRequestConfig & { data: Record<string, unknown> };
+      const conversationConfig = patchCall.data.conversation_config as Record<string, unknown>;
+      const prompt = (conversationConfig.agent as { prompt: Record<string, unknown> }).prompt;
+      expect(prompt.tool_ids).toEqual([]);
+    });
+
+    it("accepts prompts longer than 5000 characters", async () => {
+      mockedAxios.mockResolvedValueOnce({ data: mockAgent });
+      mockedAxios.mockResolvedValueOnce({ data: mockAgent });
+      const longPrompt = "Be helpful. ".repeat(1000);
+
+      await elevenlabs_update_agent.handler({
+        agent_id: "ag_test123",
+        prompt: longPrompt,
+        response_format: ResponseFormat.JSON
+      });
+
+      const patchCall = mockedAxios.mock.calls[1][0] as unknown as AxiosRequestConfig & { data: Record<string, unknown> };
+      const conversationConfig = patchCall.data.conversation_config as Record<string, unknown>;
+      const prompt = (conversationConfig.agent as { prompt: Record<string, unknown> }).prompt;
+      expect(prompt.prompt).toBe(longPrompt);
+    });
+  });
 });

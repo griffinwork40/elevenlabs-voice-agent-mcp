@@ -92,20 +92,60 @@ Error Handling:
 };
 
 /**
+ * Resolves a workspace tool record ID into a tool entry for listing.
+ * @description Fetches GET /convai/tools/{tool_id} and flattens tool_config so the
+ * entry has the same top-level name/type/description fields as a legacy inline tool.
+ * A record that cannot be fetched is reported in place instead of failing the list.
+ *
+ * @param {string} toolId - Workspace tool record ID
+ * @returns {Promise<ToolConfig>} Tool entry including its id
+ */
+async function resolveToolRecord(toolId: string): Promise<ToolConfig> {
+  try {
+    const record = await getRequest<{ id: string; tool_config?: Record<string, unknown> }>(
+      `/convai/tools/${toolId}`
+    );
+    const config = record.tool_config || {};
+    const apiSchema = config.api_schema as Record<string, unknown> | undefined;
+    return {
+      ...config,
+      id: record.id ?? toolId,
+      name: String(config.name ?? toolId),
+      description: String(config.description ?? ""),
+      type: config.type as ToolConfig["type"],
+      ...(apiSchema?.url !== undefined && config.url === undefined && { url: String(apiSchema.url) }),
+      ...(apiSchema?.method !== undefined && config.method === undefined && {
+        method: apiSchema.method as ToolConfig["method"]
+      }),
+      parameters: [] as ToolConfig["parameters"],
+      ...(config.parameters !== undefined && { parameters: config.parameters as ToolConfig["parameters"] })
+    } as ToolConfig;
+  } catch (error) {
+    return {
+      id: toolId,
+      name: toolId,
+      description: `Could not load tool record: ${error instanceof Error ? error.message : String(error)}`,
+      type: "unknown" as ToolConfig["type"],
+      parameters: []
+    } as ToolConfig;
+  }
+}
+
+/**
  * Lists all tools configured for an agent
  */
 export const elevenlabs_list_tools = {
   name: "elevenlabs_list_tools",
   description: `List all tools configured for an agent.
 
-This tool retrieves all webhook tools that have been added to an agent. Use this to see what external capabilities the agent currently has access to.
+This tool retrieves the tools an agent can use. For current agents it reads conversation_config.agent.prompt.tool_ids and resolves each ID against the workspace tool records (GET /convai/tools/{tool_id}); for legacy agents without tool_ids it reports the inline prompt.tools. Use this to see what external capabilities the agent currently has access to.
 
 Args:
   - agent_id (string): Agent identifier
   - response_format ('markdown' | 'json'): Output format
 
 Returns:
-  Array of tool configurations including names, descriptions, URLs, and parameters.
+  Array of tool configurations including ids (for tool records), names, types, descriptions, URLs, and parameters.
 
 Examples:
   - Use when: "Show me all tools for this agent"
@@ -131,7 +171,14 @@ Error Handling:
 
     // Get agent to access tools from conversation config
     const agent = await getRequest<Agent>(`/convai/agents/${parsed.agent_id}`);
-    const tools = agent.conversation_config.agent.prompt.tools || [];
+    const prompt = agent.conversation_config.agent.prompt;
+    const toolIds = prompt.tool_ids || [];
+
+    // Current API: tools are workspace records referenced by tool_ids.
+    // Legacy agents: tools are stored inline in prompt.tools.
+    const tools: ToolConfig[] = toolIds.length > 0
+      ? await Promise.all(toolIds.map(resolveToolRecord))
+      : (prompt.tools || []);
 
     return {
       content: [

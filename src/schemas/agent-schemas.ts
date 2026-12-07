@@ -13,7 +13,8 @@ import {
   DEFAULT_LLM,
   DEFAULT_VOICE_MODEL,
   DEFAULT_VOICE_ID,
-  DEFAULT_LANGUAGE
+  DEFAULT_LANGUAGE,
+  MAX_PROMPT_LENGTH
 } from "../constants.js";
 import {
   ResponseFormatSchema,
@@ -39,7 +40,7 @@ export const CreateAgentSchema = z.object({
 
   prompt: z.string()
     .min(10, "Prompt must be at least 10 characters")
-    .max(5000, "Prompt must not exceed 5000 characters")
+    .max(MAX_PROMPT_LENGTH, `Prompt must not exceed ${MAX_PROMPT_LENGTH} characters`)
     .describe("System prompt defining agent behavior and personality"),
 
   llm: z.string()
@@ -149,7 +150,7 @@ export const UpdateAgentSchema = z.object({
 
   prompt: z.string()
     .min(10, "Prompt must be at least 10 characters")
-    .max(5000, "Prompt must not exceed 5000 characters")
+    .max(MAX_PROMPT_LENGTH, `Prompt must not exceed ${MAX_PROMPT_LENGTH} characters`)
     .optional()
     .describe("Updated system prompt"),
 
@@ -221,6 +222,14 @@ export const UpdateAgentSchema = z.object({
     .max(600, "Silence timeout must be between 1 and 600")
     .optional()
     .describe("Seconds of silence before ending call (1-600)"),
+
+  tool_ids: z.array(
+    z.string()
+      .min(1, "Tool ID cannot be empty")
+      .regex(/^[a-zA-Z0-9_-]+$/, "Tool ID must contain only alphanumeric characters, hyphens, and underscores")
+  )
+    .optional()
+    .describe("Complete list of workspace tool record IDs the agent may use (sets conversation_config.agent.prompt.tool_ids, replacing the current list). Pass [] to detach all tools. See elevenlabs_list_workspace_tools"),
 
   widget_color: ColorSchema.optional().describe("Updated widget color"),
 
